@@ -1,0 +1,27 @@
+services:
+  api:
+    build: .
+    environment:
+      API_KEY: ${API_KEY:?Set API_KEY before starting Compose}
+      DATABASE_URL: postgres://notes:notes@db:5432/cloud_notes?sslmode=disable
+    ports:
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cloud_notes
+      POSTGRES_USER: notes
+      POSTGRES_PASSWORD: notes
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notes -d cloud_notes"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - notes-data:/var/lib/postgresql/data
+
+volumes:
+  notes-data:
