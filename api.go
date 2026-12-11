@@ -22,8 +22,12 @@ type notesAPI struct {
 
 func (a notesAPI) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", dashboardAsset("text/html; charset=utf-8", dashboardHTML))
+	mux.HandleFunc("GET /dashboard.css", dashboardAsset("text/css; charset=utf-8", dashboardCSS))
+	mux.HandleFunc("GET /dashboard.js", dashboardAsset("text/javascript; charset=utf-8", dashboardJS))
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /notes", a.list)
+	mux.HandleFunc("GET /notes/stats", a.stats)
 	mux.HandleFunc("POST /notes", a.create)
 	mux.HandleFunc("GET /notes/{id}", a.get)
 	mux.HandleFunc("PUT /notes/{id}", a.update)
@@ -32,7 +36,9 @@ func (a notesAPI) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.URL.Path != "/healthz" {
+		switch r.URL.Path {
+		case "/", "/dashboard.css", "/dashboard.js", "/healthz":
+		default:
 			scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 			if !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare([]byte(token), []byte(a.key)) != 1 {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="cloud-notes"`)
@@ -64,12 +70,35 @@ func (a notesAPI) list(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	page, err := a.store.list(r.Context(), before)
+	limit := pageSize
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		var err error
+		limit, err = strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > pageSize {
+			writeError(w, http.StatusBadRequest, "The limit must be between 1 and 100.")
+			return
+		}
+	}
+	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	if utf8.RuneCountInString(search) > 200 || strings.ContainsRune(search, 0) {
+		writeError(w, http.StatusBadRequest, "Search must be at most 200 characters and contain no null characters.")
+		return
+	}
+	page, err := a.store.list(r.Context(), before, limit, search)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+func (a notesAPI) stats(w http.ResponseWriter, r *http.Request) {
+	stats, err := a.store.stats(r.Context())
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 func (a notesAPI) create(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +112,7 @@ func (a notesAPI) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", "/notes/"+strconv.FormatInt(n.ID, 10))
-	writeJSON(w, http.StatusCreated, n)
+	writeNote(w, http.StatusCreated, n)
 }
 
 func (a notesAPI) get(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +125,7 @@ func (a notesAPI) get(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, n)
+	writeNote(w, http.StatusOK, n)
 }
 
 func (a notesAPI) update(w http.ResponseWriter, r *http.Request) {
@@ -104,16 +133,20 @@ func (a notesAPI) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	version, ok := noteVersion(w, r)
+	if !ok {
+		return
+	}
 	input, ok := readInput(w, r)
 	if !ok {
 		return
 	}
-	n, err := a.store.update(r.Context(), id, input)
+	n, err := a.store.update(r.Context(), id, input, version)
 	if err != nil {
-		writeStoreError(w, err)
+		writeMutationError(w, err, version)
 		return
 	}
-	writeJSON(w, http.StatusOK, n)
+	writeNote(w, http.StatusOK, n)
 }
 
 func (a notesAPI) delete(w http.ResponseWriter, r *http.Request) {
@@ -121,11 +154,44 @@ func (a notesAPI) delete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.store.delete(r.Context(), id); err != nil {
-		writeStoreError(w, err)
+	version, ok := noteVersion(w, r)
+	if !ok {
+		return
+	}
+	if err := a.store.delete(r.Context(), id, version); err != nil {
+		writeMutationError(w, err, version)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func noteVersion(w http.ResponseWriter, r *http.Request) (*time.Time, bool) {
+	tag := r.Header.Get("If-Match")
+	if tag == "" {
+		return nil, true
+	}
+	value, err := strconv.Unquote(tag)
+	if err == nil {
+		version, err := time.Parse(time.RFC3339Nano, value)
+		if err == nil {
+			return &version, true
+		}
+	}
+	writeError(w, http.StatusBadRequest, "Send the note's ETag in the If-Match header.")
+	return nil, false
+}
+
+func writeNote(w http.ResponseWriter, status int, n note) {
+	w.Header().Set("ETag", strconv.Quote(n.UpdatedAt.Format(time.RFC3339Nano)))
+	writeJSON(w, status, n)
+}
+
+func writeMutationError(w http.ResponseWriter, err error, version *time.Time) {
+	if version != nil && errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusPreconditionFailed, "This note changed or was deleted. Reopen it to get the latest version.")
+		return
+	}
+	writeStoreError(w, err)
 }
 
 func parseID(w http.ResponseWriter, r *http.Request) (int64, bool) {

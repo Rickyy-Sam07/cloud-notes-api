@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142e28">
+  <title>Cloud Notes Dashboard</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        Cloud Notes
+      </div>
+      <div class="connection">
+        <span class="connection-status" id="connection-status" role="status">Disconnected</span>
+        <button class="button button-quiet" id="disconnect" type="button" hidden>Disconnect</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="connect-panel" id="connect-panel" aria-labelledby="connect-heading">
+      <span class="connect-mark" aria-hidden="true"></span>
+      <h1 id="connect-heading">Open your workspace</h1>
+      <p>Enter the API key from your Render service’s Environment tab to access your notes.</p>
+      <form id="connect-form">
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" autocomplete="off" spellcheck="false" required>
+        <p class="feedback" id="connect-feedback" role="alert" hidden></p>
+        <button class="button button-primary" id="connect-button" type="submit">Connect</button>
+      </form>
+      <noscript><p>Enable JavaScript to use the dashboard.</p></noscript>
+    </section>
+
+    <section class="workspace" id="workspace" aria-labelledby="workspace-heading" hidden>
+      <div class="workspace-heading">
+        <h1 id="workspace-heading">Notes workspace</h1>
+        <button class="button button-primary" id="new-note" type="button">New note</button>
+      </div>
+
+      <dl class="stats" aria-label="Notes overview">
+        <div><dt>Total notes</dt><dd id="total-notes">—</dd></div>
+        <div><dt>Updated in the last 7 days</dt><dd id="recent-notes">—</dd></div>
+        <div><dt>Last edit</dt><dd id="last-edit">—</dd></div>
+      </dl>
+
+      <section class="library" aria-labelledby="library-heading">
+        <div class="library-heading">
+          <h2 id="library-heading">Note library</h2>
+          <div class="library-controls">
+            <label class="visually-hidden" for="note-search">Search notes</label>
+            <input id="note-search" type="search" placeholder="Search notes…" maxlength="200" autocomplete="off">
+            <button class="button button-outline" id="refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <p class="sync" id="sync-status"></p>
+        <p class="feedback library-feedback" id="library-feedback" role="status" hidden></p>
+        <ul class="note-grid" id="note-grid" role="list" aria-label="Notes"></ul>
+        <div class="empty" id="empty-state" hidden></div>
+        <button class="button button-outline load-more" id="load-more" type="button" hidden>Load older notes</button>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-heading">
+    <form id="editor-form">
+      <div class="editor-heading">
+        <h2 id="editor-heading">New note</h2>
+        <button class="button button-outline" id="close-editor" type="button">Close</button>
+      </div>
+      <div class="editor-fields">
+        <label for="note-title">Title</label>
+        <textarea id="note-title" rows="1" required></textarea>
+        <label for="note-body">Note</label>
+        <textarea id="note-body" rows="9"></textarea>
+        <p class="feedback" id="editor-feedback" role="alert" hidden></p>
+      </div>
+      <div class="editor-actions">
+        <button class="button button-danger" id="delete-note" type="button" hidden>Delete note</button>
+        <button class="button button-primary" id="save-note" type="submit">Save note</button>
+      </div>
+      <div class="delete-confirmation" id="delete-confirmation" hidden>
+        <p>Delete this note?</p>
+        <button class="button button-danger" id="confirm-delete" type="button">Delete permanently</button>
+        <button class="button button-outline" id="cancel-delete" type="button">Keep note</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="note-template">
+    <li class="note-tile">
+      <button class="note-card" type="button">
+        <time class="note-date"></time>
+        <span class="note-title"></span>
+        <span class="note-excerpt"></span>
+        <span class="note-arrow" aria-hidden="true">↗</span>
+      </button>
+    </li>
+  </template>
+</body>
+</html>
